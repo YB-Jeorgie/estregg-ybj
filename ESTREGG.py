@@ -2,7 +2,7 @@
 
 import sys, time, random, math, os, platform, json, argparse
 
-VERSION = "estregg-ybj: version: v1.2.1"
+VERSION = "estregg-ybj: version: v1.2.2"
 
 # Cleanly handle cross-platform curses import
 try:
