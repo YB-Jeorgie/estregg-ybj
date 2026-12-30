@@ -2,7 +2,7 @@
 
 import sys, time, random, math, os, platform, json, argparse
 
-VERSION = "estregg-ybj: version: v1.2.4"
+VERSION = "estregg-ybj: version: v1.2.6"
 SECRET_CODE = "354936"
 
 # Cleanly handle cross-platform curses import
@@ -873,7 +873,7 @@ class ESTREGG:
         self._safe_addstr(1, 2, f"--- ESTREGG LEVEL #{self.galaxy_num} / {TOTAL_LEVELS} | PLANETS: {total_planets_cnt} ---", curses.color_pair(5))
         zoom_txt = f"{int(self.zoom * 100)}%"
         self._safe_addstr(2, 2, f"[AUTO: {'ON' if self.autopilot else 'OFF'}] [ZOOM: {zoom_txt}] [FLAGS: {flagged_cnt}/{total_planets_cnt}]", curses.color_pair(1) if self.autopilot else curses.color_pair(5))
-        self._safe_addstr(3, 2, f"[TELEMETRY] POS: ({self.world_x:.1f}, {self.world_y:.1f}) | DIR: {self.direction} | LAST IN: {self.last_input_source}", curses.color_pair(6))
+        self._safe_addstr(3, 2, f"[TELEMETRY] POS: ({self.world_x:.1f}, {self.world_y:.1f}) | DIR: {self.direction} | LAST IN: {self.last_pressed_key}", curses.color_pair(6))
 
         sy = int((self.world_y - self.cam_y) * self.zoom + (h // 2) * (1 - self.zoom))
         sx = int((self.world_x - self.cam_x) * self.zoom + (w // 2) * (1 - self.zoom))
@@ -1061,12 +1061,6 @@ class ESTREGG:
             self.save_progress()
             return True
 
-        if key == 8:  # Ctrl + H (ASCII 8 in terminals)
-            self.cmd_prompt_open = False
-            self.cmd_input = ""
-            self.run_ctrl_h_sequence()
-            return True
-
         if (self.cmd_prompt_open or self.manual_open) and key in [ord('0'), 27, ord('q'), ord('Q')]:
             self.cmd_prompt_open = False
             self.manual_open = False
@@ -1104,12 +1098,22 @@ class ESTREGG:
                     self.cmd_prompt_open = False
                     self.cmd_input = ""
                     self.run_code_reveal_command()
+                elif cmd.lower() in ("h", "ctrl+h", "unlock"):
+                    self.cmd_prompt_open = False
+                    self.cmd_input = ""
+                    self.run_ctrl_h_sequence()
                 else:
                     self.cmd_input = ""
-            elif key in [127, curses.KEY_BACKSPACE]:
+            elif key in [8, 127, curses.KEY_BACKSPACE]:
                 self.cmd_input = self.cmd_input[:-1]
             elif 32 <= key <= 126:
                 self.cmd_input += chr(key)
+            return True
+
+        if key in (8, curses.KEY_BACKSPACE):  # Ctrl + H (ASCII 8 or KEY_BACKSPACE in gameplay)
+            self.cmd_prompt_open = False
+            self.cmd_input = ""
+            self.run_ctrl_h_sequence()
             return True
 
         if key == 5:  # Ctrl + E
