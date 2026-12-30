@@ -223,7 +223,8 @@ If you have questions or concerns, reach out via:
   <strong>Gamepad controls isnt gonna work, it was gonna be a game controlled by a controller but has been removed Due to problems caused by Gamepad Control inputters, if you try the game wOuld crash, i would not recommend connect a gamepad controller as it will break the game and your controller even if you want to.</strong>
 </p> 
 
-`qweDzxcOasdNtyuOghjTbnmPrtyEdfgSvbnSuiopCjklTnmqRwerLtyu+iopH`
+<p align="center">
+<strong>`qweDzxcOasdNtyuOghjTbnmPrtyEdfgSvbnSuiopCjklTnmqRwerLtyu+iopH`</strong>
 
 <p align="center">
   <strong>Thankie And have a Good Day.</strong>
