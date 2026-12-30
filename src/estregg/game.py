@@ -2,7 +2,8 @@
 
 import sys, time, random, math, os, platform, json, argparse
 
-VERSION = "estregg-ybj: version: v1.2.1"
+VERSION = "estregg-ybj: version: v1.2.4"
+SECRET_CODE = "354936"
 
 # Cleanly handle cross-platform curses import
 try:
@@ -48,6 +49,7 @@ class ESTREGG:
 
         self.current_screen = 'TITLE'
         self.galaxy_num = 1
+        self.code_clue_level = random.randint(1, TOTAL_LEVELS)
         self.world_x, self.world_y = 30.0, 15.0
         self.cam_x, self.cam_y = 0.0, 0.0
         self.direction = 'UP'
@@ -121,13 +123,16 @@ class ESTREGG:
         for i in range(10):
             angle = random.uniform(0, 2 * math.pi)
             dist = random.uniform(40, 280)
-            self.planets.append({
+            planet = {
                 'x': math.cos(angle) * dist,
                 'y': math.sin(angle) * dist,
                 'name': f"{prefix}Planet-{i+1}",
                 'flagged': False,
                 'type': random.choice(planet_types)
-            })
+            }
+            if self.galaxy_num == self.code_clue_level and i == 0:
+                planet['clue'] = f"DIGITS:{SECRET_CODE}"
+            self.planets.append(planet)
 
         self.wormholes = [
             {'x': 180, 'y': 180, 'name': f"ESTREGG Hyper-Portal Alpha-{self.galaxy_num}"},
@@ -149,6 +154,7 @@ class ESTREGG:
     def save_progress(self):
         data = {
             'galaxy_num': self.galaxy_num,
+            'code_clue_level': self.code_clue_level,
             'world_x': self.world_x,
             'world_y': self.world_y,
             'show_stars': self.show_stars,
@@ -166,6 +172,7 @@ class ESTREGG:
                 with open(SAVE_FILE, 'r') as f:
                     data = json.load(f)
                     self.galaxy_num = data.get('galaxy_num', 1)
+                    self.code_clue_level = data.get('code_clue_level', random.randint(1, TOTAL_LEVELS))
                     self.world_x = data.get('world_x', 30.0)
                     self.world_y = data.get('world_y', 15.0)
                     self.show_stars = data.get('show_stars', True)
@@ -176,6 +183,7 @@ class ESTREGG:
 
     def start_new_game(self):
         self.galaxy_num = 1
+        self.code_clue_level = random.randint(1, TOTAL_LEVELS)
         self.world_x, self.world_y = 30.0, 15.0
         self.cam_x, self.cam_y = 0.0, 0.0
         self.autopilot = False
@@ -197,6 +205,129 @@ class ESTREGG:
                     self.scr.addstr(int(y), int(x), text, attr)
                 except curses.error:
                     pass
+
+    def _typewriter_line(self, y, x, text, attr=curses.A_NORMAL, delay=0.04, pause_after=0.0):
+        typed = ""
+        for ch in text:
+            typed += ch
+            self._safe_addstr(y, x, typed + "_", attr)
+            self.scr.refresh()
+            time.sleep(delay)
+        self._safe_addstr(y, x, typed, attr)
+        self.scr.refresh()
+        if pause_after > 0:
+            time.sleep(pause_after)
+
+    def _wait_for_yn_choice(self, y, x):
+        self.scr.nodelay(False)
+        try:
+            while True:
+                self._safe_addstr(y, x, "Type Y or N: ", curses.color_pair(6) | curses.A_BOLD)
+                self.scr.refresh()
+                key = self.scr.getch()
+                if key in (ord('y'), ord('Y')):
+                    return 'Y'
+                if key in (ord('n'), ord('N')):
+                    return 'N'
+        finally:
+            self.scr.nodelay(True)
+
+    def run_code_reveal_command(self):
+        h, w = self.scr.getmaxyx()
+        cx, cy = w // 2, h // 2
+
+        # Briefly learn/scan the screen before revealing the code
+        scan_frames = [
+            "🔍 LEARNING SCREEN TELEMETRY...",
+            "🔍 DECODING PLANETARY CLUES...",
+            "🔍 EXTRACTING 6-DIGIT KEY..."
+        ]
+        for frame in scan_frames:
+            self.scr.erase()
+            self._safe_addstr(cy, max(2, cx - len(frame) // 2), frame, curses.color_pair(1) | curses.A_BOLD)
+            self.scr.refresh()
+            time.sleep(0.45)
+
+        start_time = time.time()
+        while time.time() - start_time < 10.0:
+            rem = max(0, int(10.0 - (time.time() - start_time)))
+            self.scr.erase()
+            banner = f"=== CODE REVEALED: {SECRET_CODE} ==="
+            sub = f"Clue sector detected in Level #{self.code_clue_level} | Returning in {rem}s..."
+            self._safe_addstr(cy - 1, max(2, cx - len(banner) // 2), banner, curses.color_pair(6) | curses.A_BOLD)
+            self._safe_addstr(cy + 1, max(2, cx - len(sub) // 2), sub, curses.color_pair(3) | curses.A_BOLD)
+            self.scr.refresh()
+            time.sleep(0.1)
+
+    def run_ctrl_h_sequence(self):
+        h, w = self.scr.getmaxyx()
+        cx, cy = w // 2, h // 2
+
+        self.scr.erase()
+        prompt = "Enter the 6-digit code (clues are hidden in one randomized level; Esc to cancel):"
+        self._safe_addstr(cy - 2, max(2, cx - len(prompt) // 2), prompt, curses.color_pair(6) | curses.A_BOLD)
+        self.scr.refresh()
+
+        entered = ""
+        self.scr.nodelay(False)
+        try:
+            while True:
+                box = f"> {entered.ljust(6, '_')}"
+                self._safe_addstr(cy, max(2, cx - len(box) // 2), box, curses.color_pair(1) | curses.A_BOLD)
+                self.scr.refresh()
+
+                key = self.scr.getch()
+                if key == 27:  # Esc cancels back to gameplay
+                    return
+                if key in (10, 13):
+                    if len(entered) == 6:
+                        break
+                elif key in (8, 127, curses.KEY_BACKSPACE):
+                    entered = entered[:-1]
+                elif key in range(ord('0'), ord('9') + 1) and len(entered) < 6:
+                    entered += chr(key)
+        finally:
+            self.scr.nodelay(True)
+
+        self.scr.erase()
+        self.scr.refresh()
+
+        if entered != SECRET_CODE:
+            err_msg = f"Invalid code '{entered}'. Returning to gameplay..."
+            self._safe_addstr(cy, max(2, cx - len(err_msg) // 2), err_msg, curses.color_pair(2) | curses.A_BOLD)
+            self.scr.refresh()
+            time.sleep(2.0)
+            return
+
+        # Valid code sequence
+        lines_and_delays = [
+            ("Oh...", 2.5),
+            ("Your here. I was wondering when will you come", 1.5),
+            ("This Game is not what you think, Course it has planets and all, but this update, is more than enough", 5.6),
+        ]
+
+        start_y = max(2, cy - 4)
+        for idx, (msg, pause_sec) in enumerate(lines_and_delays):
+            x_pos = max(2, min(cx - len(msg) // 2, max(2, w - len(msg) - 4)))
+            self._typewriter_line(start_y + idx * 2, x_pos, msg, curses.color_pair(5) | curses.A_BOLD, delay=0.035, pause_after=pause_sec)
+
+        q_msg = "Do you want to know why I said that?"
+        q_x = max(2, cx - len(q_msg) // 2)
+        self._typewriter_line(start_y + 7, q_x, q_msg, curses.color_pair(6) | curses.A_BOLD, delay=0.035, pause_after=0.3)
+
+        choice = self._wait_for_yn_choice(start_y + 9, max(2, cx - 10))
+        self.scr.erase()
+        self.scr.refresh()
+
+        if choice == 'Y':
+            reply = 'Then suit yourself... Go to "yb-jeorgie.github.io/estregg" then press Ctrl + H, then you will know'
+            r_x = max(2, min(cx - len(reply) // 2, max(2, w - len(reply) - 4)))
+            self._typewriter_line(cy, r_x, reply, curses.color_pair(3) | curses.A_BOLD, delay=0.035, pause_after=4.0)
+        else:
+            reply = "Then why are you still here?"
+            r_x = max(2, cx - len(reply) // 2)
+            self._typewriter_line(cy, r_x, reply, curses.color_pair(2) | curses.A_BOLD, delay=0.04, pause_after=2.5)
+            self.current_screen = 'TITLE'
 
     def _init_stars(self, h, w):
         if not self.stars:
@@ -272,7 +403,7 @@ class ESTREGG:
         h, w = self.scr.getmaxyx()
         cx = w // 2
         start_time = time.time()
-        
+
         while time.time() - start_time < 10.0:
             self.scr.erase()
             elapsed = time.time() - start_time
@@ -311,7 +442,7 @@ class ESTREGG:
         h, w = self.scr.getmaxyx()
         center_x = w // 2
         start_time = time.time()
-        
+
         ship_art = [
             "     /\\     ",
             "    /  \\    ",
@@ -322,14 +453,14 @@ class ESTREGG:
             "    / || \\   ",
             "   /  ||  \\  "
         ]
-        
+
         while time.time() - start_time < 10.0:
             self.scr.erase()
             elapsed = time.time() - start_time
             progress = elapsed / 10.0
-            
+
             ship_y = int((h + len(ship_art)) * (1.0 - progress)) - len(ship_art)
-            
+
             for _ in range(40):
                 sx = random.randint(0, max(1, w - 2))
                 sy = random.randint(0, max(1, h - 1))
@@ -339,10 +470,10 @@ class ESTREGG:
                 ly = ship_y + idx
                 lx = center_x - len(line) // 2
                 self._safe_addstr(ly, lx, line, curses.color_pair(5) | curses.A_BOLD)
-            
+
             flame = random.choice(["  (  (  )  )  ", "   )  )  (   ", "  || || || || "])
             self._safe_addstr(ship_y + len(ship_art), center_x - len(flame) // 2, flame, curses.color_pair(2) | curses.A_BOLD)
-            
+
             self._safe_addstr(h - 2, 2, f"🚀 LAUNCHING JEORGIE... [{10 - int(elapsed)}s]", curses.color_pair(3) | curses.A_BOLD)
             self.scr.refresh()
             time.sleep(0.05)
@@ -396,7 +527,6 @@ class ESTREGG:
         h, w = self.scr.getmaxyx()
         cx, cy = w // 2, h // 2
 
-        # Zoom out animation for 10 ms
         zoom_out_start = time.time()
         while (time.time() - zoom_out_start) < 0.01:
             self.scr.erase()
@@ -404,7 +534,6 @@ class ESTREGG:
             self.scr.refresh()
             time.sleep(0.002)
 
-        # Show full multiverse and cartoon verse for 10 seconds
         show_start = time.time()
         verses = [
             "[ ESTREGG PRIME UNIVERSE ]",
@@ -430,7 +559,6 @@ class ESTREGG:
             self.scr.refresh()
             time.sleep(0.06)
 
-        # Zoom back in for 5 seconds
         zoom_in_start = time.time()
         while (time.time() - zoom_in_start) < 5.0:
             elapsed = time.time() - zoom_in_start
@@ -559,6 +687,9 @@ class ESTREGG:
         elif p.get('type') == 'spaghetti':
             top_label = "[Mario's Spaghetti Planet - A planet entirely made of spaghetti]"
             self._safe_addstr(py - 4, px - len(top_label) // 2, top_label, curses.color_pair(6) | curses.A_BOLD)
+        elif p.get('clue'):
+            top_label = f"[{p['clue']}]"
+            self._safe_addstr(py - 4, px - len(top_label) // 2, top_label, curses.color_pair(6) | curses.A_BOLD)
 
         if p.get('type') == 'spaghetti':
             art = ["  .~~~~~.  ", " / ~~~~~ \\ ", "|  ~~~~~  |", " \\ ~~~~~ / ", "  '~~~~~'  "]
@@ -582,7 +713,8 @@ class ESTREGG:
             self._safe_addstr(py - 3, px + 2, "[P]", curses.color_pair(3) | curses.A_BOLD)
 
     def focus_nearest_star_info(self):
-        if not self.stars: return
+        if not self.stars:
+            return
         nearest = min(self.stars, key=lambda s: math.hypot(s['x'] - self.world_x, s['y'] - self.world_y))
         self.focused_star_details = nearest
         self.star_info_open = not self.star_info_open
@@ -626,7 +758,7 @@ class ESTREGG:
         by += 5
         p_bar = self.get_progress_bar_str(20)
         p_lbl = f"LEVEL #{self.galaxy_num} / {TOTAL_LEVELS}"
-        
+
         self._safe_addstr(by,     bx, "╔" + "═"*(box_w-2) + "╗", curses.color_pair(4))
         self._safe_addstr(by + 1, bx, "║" + " "*((box_w-2-8)//2) + "PROGRESS" + " "*((box_w-2-8)//2 + (box_w-2-8)%2) + "║", curses.color_pair(4) | curses.A_BOLD)
         self._safe_addstr(by + 2, bx, "║" + " "*((box_w-2-len(p_lbl))//2) + p_lbl + " "*((box_w-2-len(p_lbl))//2 + (box_w-2-len(p_lbl))%2) + "║", curses.color_pair(3) | curses.A_BOLD)
@@ -732,7 +864,6 @@ class ESTREGG:
             self._safe_addstr(gpy + 1, gpx - 10, "╚═══════════════════════╝", curses.color_pair(4) | curses.A_BOLD)
             self._safe_addstr(gpy + 2, max(2, gpx - len(self.gameoverse_portal['text']) // 2), self.gameoverse_portal['text'], curses.color_pair(6) | curses.A_BOLD)
 
-        # Villain Transmission above the screen in medium-sized banner text
         if self.villain_transmission_msg and now < self.villain_transmission_end_time:
             vx = max(2, (w - len(self.villain_transmission_msg)) // 2)
             self._safe_addstr(0, vx, self.villain_transmission_msg, curses.color_pair(2) | curses.A_REVERSE | curses.A_BOLD)
@@ -812,7 +943,8 @@ class ESTREGG:
                 if idx < mh - 6:
                     status = "[FLAGGED]" if p['flagged'] else "[UNFLAGGED]"
                     extra = f" ({p['color']}/{p['fandom']})" if p.get('color') and p.get('fandom') else ""
-                    self._safe_addstr(my + 4 + idx, mx + 2, f"{p['name']}{extra} : {status}", curses.A_REVERSE)
+                    clue = f" [{p['clue']}]" if p.get('clue') else ""
+                    self._safe_addstr(my + 4 + idx, mx + 2, f"{p['name']}{extra}{clue} : {status}", curses.A_REVERSE)
             if flagged_cnt == total_p and total_p > 0:
                 self._safe_addstr(my + mh - 2, mx + 2, "ALL FLAGS COLLECTED! PRESS 'A' FOR VICTORY!", curses.A_REVERSE | curses.color_pair(1) | curses.A_BOLD)
 
@@ -835,15 +967,16 @@ class ESTREGG:
             self._safe_addstr(my + 5, mx + 2, f"Solar Mass    : {s['mass']} M_sun", curses.A_REVERSE)
 
         if self.manual_open:
-            mw, mh = min(54, w - 2), min(12, h - 2)
+            mw, mh = min(56, w - 2), min(13, h - 2)
             mx, my = (w - mw) // 2, (h - mh) // 2
             for y in range(mh): self._safe_addstr(my + y, mx, " " * mw, curses.A_REVERSE)
             self._safe_addstr(my + 1, mx + 2, "=== ESTREGG MANUAL ===", curses.A_REVERSE | curses.A_BOLD)
             self._safe_addstr(my + 3, mx + 2, "Arrow Keys : Navigate Rocket", curses.A_REVERSE)
             self._safe_addstr(my + 4, mx + 2, "A / I / B / X / Y / R / 3 : Game Controls", curses.A_REVERSE)
-            self._safe_addstr(my + 5, mx + 2, "Ctrl + E   : Command Prompt", curses.A_REVERSE)
-            self._safe_addstr(my + 6, mx + 2, "0, esc, q   : Exit Command Prompt/Manual", curses.A_REVERSE)
-            self._safe_addstr(my + 8, mx + 2, "Press 0, esc, or q to close manual", curses.A_REVERSE | curses.A_BOLD)
+            self._safe_addstr(my + 5, mx + 2, "Ctrl + E   : Command Prompt (try 'code')", curses.A_REVERSE)
+            self._safe_addstr(my + 6, mx + 2, "Ctrl + H   : 6-Digit Code Terminal", curses.A_REVERSE)
+            self._safe_addstr(my + 7, mx + 2, "0, esc, q   : Exit Command Prompt/Manual", curses.A_REVERSE)
+            self._safe_addstr(my + 9, mx + 2, "Press 0, esc, or q to close manual", curses.A_REVERSE | curses.A_BOLD)
 
         if self.cmd_prompt_open:
             mw, mh = min(50, w - 2), 5
@@ -928,6 +1061,12 @@ class ESTREGG:
             self.save_progress()
             return True
 
+        if key == 8:  # Ctrl + H (ASCII 8 in terminals)
+            self.cmd_prompt_open = False
+            self.cmd_input = ""
+            self.run_ctrl_h_sequence()
+            return True
+
         if (self.cmd_prompt_open or self.manual_open) and key in [ord('0'), 27, ord('q'), ord('Q')]:
             self.cmd_prompt_open = False
             self.manual_open = False
@@ -961,9 +1100,13 @@ class ESTREGG:
                     self.cmd_prompt_open = False
                     self.cmd_input = ""
                     self.run_eamp_command()
+                elif cmd.lower() == "code":
+                    self.cmd_prompt_open = False
+                    self.cmd_input = ""
+                    self.run_code_reveal_command()
                 else:
                     self.cmd_input = ""
-            elif key in [8, 127, curses.KEY_BACKSPACE]:
+            elif key in [127, curses.KEY_BACKSPACE]:
                 self.cmd_input = self.cmd_input[:-1]
             elif 32 <= key <= 126:
                 self.cmd_input += chr(key)
@@ -1012,7 +1155,7 @@ class ESTREGG:
         elif key == curses.KEY_LEFT: self.process_movement('LEFT')
         elif key == curses.KEY_RIGHT: self.process_movement('RIGHT')
 
-        if key in [ord('a'), ord('A')]: 
+        if key in [ord('a'), ord('A')]:
             self.action_state['A'] = True
             self.a_press_count += 1
             if self.a_press_count > 12 and not self.a_glitch_used_this_level:
@@ -1022,20 +1165,20 @@ class ESTREGG:
                 self.trigger_level_advance()
             else:
                 self.autopilot = not self.autopilot
-        elif key in [ord('i'), ord('I')]: 
+        elif key in [ord('i'), ord('I')]:
             self.info_open = not self.info_open
-        elif key in [ord('b'), ord('B')]: 
+        elif key in [ord('b'), ord('B')]:
             self.process_movement('RIGHT', step=0.4)
             self.action_state['B'] = True
-        elif key in [ord('x'), ord('X')]: 
+        elif key in [ord('x'), ord('X')]:
             self.process_movement('LEFT', step=0.4)
             self.action_state['X'] = True
-        elif key in [ord('y'), ord('Y')]: 
+        elif key in [ord('y'), ord('Y')]:
             self.process_movement('UP', step=0.4)
             self.action_state['Y'] = True
-        elif key in [ord('r'), ord('R')]: 
+        elif key in [ord('r'), ord('R')]:
             self.focus_nearest_star_info()
-        elif key == ord('3'): 
+        elif key == ord('3'):
             self.settings_open = not self.settings_open
         elif self.settings_open:
             if key == ord('1'):
@@ -1061,7 +1204,7 @@ def main_curses(stdscr):
 def main():
     args_str = " ".join(sys.argv).lower()
     version_keywords = ["v-estregg", "version-estregg", "v--estregg", "version--estregg", "-v", "--version"]
-    
+
     if any(keyword in args_str for keyword in version_keywords):
         print(VERSION)
         sys.exit(0)
